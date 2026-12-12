@@ -12,6 +12,12 @@ export function getCropSelectionError(selectedCrop) {
   return null
 }
 
+export function formatCropConfidence(confidence) {
+  return Number.isFinite(confidence)
+    ? `${(confidence * 100).toFixed(1)}%`
+    : 'Manually selected'
+}
+
 export async function predictCrop(
   api,
   file,
@@ -30,8 +36,16 @@ export async function predictCrop(
     throw new Error('Prediction did not include a valid health classification.')
   }
 
+  if (
+    result.crop_confidence !== null
+    && (!Number.isFinite(result.crop_confidence)
+      || result.crop_confidence < 0
+      || result.crop_confidence > 1)
+  ) {
+    throw new Error('Prediction returned an invalid confidence value.')
+  }
+
   for (const confidence of [
-    result.crop_confidence,
     result.health_confidence,
     result.health_probabilities?.Healthy,
     result.health_probabilities?.Unhealthy,

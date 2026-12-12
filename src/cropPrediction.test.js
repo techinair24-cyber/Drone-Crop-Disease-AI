@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { api } from './api.js'
 import { fetchEsp32Photo, getEsp32CamEndpoints } from './camera.js'
-import { predictCrop } from './cropPrediction.js'
+import { formatCropConfidence, predictCrop } from './cropPrediction.js'
 import { SUPPORTED_CROPS } from './supportedCrops.js'
 
 const file = { name: 'leaf.jpg' }
 const location = { latitude: 12, longitude: 34 }
 
-function createApi(cropName, healthStatus = 'Healthy') {
+function createApi(cropName, healthStatus = 'Healthy', cropConfidence = 0.95) {
   const calls = []
   return {
     calls,
@@ -21,7 +21,7 @@ function createApi(cropName, healthStatus = 'Healthy') {
       return {
         id: 'prediction-id',
         crop_name: cropName,
-        crop_confidence: 0.95,
+        crop_confidence: cropConfidence,
         health_status: healthStatus,
         health_confidence: 0.8,
         health_probabilities: healthProbabilities,
@@ -36,17 +36,25 @@ function createApi(cropName, healthStatus = 'Healthy') {
   }
 }
 
-test('sends each manually selected crop through full prediction with its source', async () => {
-  for (const crop of SUPPORTED_CROPS) {
-    const api = createApi(crop, 'Unhealthy')
-    const result = await predictCrop(api, file, crop, location)
+test('accepts null crop confidence for manual selection in analysis and live monitoring', async () => {
+  for (const source of ['analysis', 'live_monitoring']) {
+    for (const crop of SUPPORTED_CROPS) {
+      const api = createApi(crop, 'Unhealthy', null)
+      const result = await predictCrop(api, file, crop, location, source)
 
-    assert.deepEqual(api.calls, [[file, crop, location, 'analysis']])
-    assert.equal(result.crop_name, crop)
-    assert.equal(result.health_status, 'Unhealthy')
-    assert.equal(result.crop_confidence, 0.95)
-    assert.equal(result.health_confidence, 0.8)
+      assert.deepEqual(api.calls, [[file, crop, location, source]])
+      assert.equal(result.crop_name, crop)
+      assert.equal(result.health_status, 'Unhealthy')
+      assert.equal(result.crop_confidence, null)
+      assert.equal(result.health_confidence, 0.8)
+      assert.equal(result.health_probabilities.Unhealthy, 0.8)
+    }
   }
+})
+
+test('formats missing crop confidence as manually selected without inventing a value', () => {
+  assert.equal(formatCropConfidence(null), 'Manually selected')
+  assert.equal(formatCropConfidence(0.95), '95.0%')
 })
 
 test('rejects Object (Non-Leaf) without requesting prediction', async () => {
@@ -99,7 +107,7 @@ test('sends an ESP32-CAM capture through the existing analysis prediction pipeli
       predictionRequest = { url, options }
       return new Response(JSON.stringify({
         crop_name: 'Apple',
-        crop_confidence: 0.95,
+        crop_confidence: null,
         health_status: 'Healthy',
         health_confidence: 0.8,
         health_probabilities: { Healthy: 0.8, Unhealthy: 0.2 },
@@ -109,6 +117,8 @@ test('sends an ESP32-CAM capture through the existing analysis prediction pipeli
     const result = await predictCrop(api, capturedFile, 'Apple', location, 'analysis')
 
     assert.equal(result.health_status, 'Healthy')
+    assert.equal(result.crop_confidence, null)
+    assert.equal(formatCropConfidence(result.crop_confidence), 'Manually selected')
     assert.equal(predictionRequest.url, `${api.defaultBaseUrl}/api/predict`)
     assert.equal(predictionRequest.options.body.get('file').name, capturedFile.name)
     assert.equal(predictionRequest.options.body.get('file').type, 'image/jpeg')
@@ -144,7 +154,7 @@ test('rejects incomplete or invalid health results instead of showing crop-only 
   const invalidConfidenceApi = {
     predict: async () => ({
       crop_name: 'Apple',
-      crop_confidence: 0.9,
+      crop_confidence: null,
       health_status: 'Healthy',
       health_confidence: 1.2,
       health_probabilities: { Healthy: 1.2, Unhealthy: -0.2 },

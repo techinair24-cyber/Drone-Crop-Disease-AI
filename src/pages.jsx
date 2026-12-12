@@ -10,7 +10,11 @@ import { fetchEsp32Photo, getEsp32CamEndpoints } from './camera.js'
 import { getCurrentLocation, hasValidCoordinates } from './location.js'
 import { getLatestDetection } from './monitoring.js'
 import { SUPPORTED_CROPS } from './supportedCrops.js'
-import { getCropSelectionError, predictCrop } from './cropPrediction.js'
+import {
+  formatCropConfidence,
+  getCropSelectionError,
+  predictCrop,
+} from './cropPrediction.js'
 import { getCropRecommendation, getDetectionHealthStatus } from './recommendationKnowledge.js'
 
 const ActivityChart = lazy(() => import('./ActivityChart.jsx'))
@@ -359,7 +363,7 @@ export function MonitorPage() {
           {record && <div className="card analysis-result live-monitor-result">
             <div className="card-heading"><div className="card-title">Latest Result</div></div>
             <div className="result-row"><span>Identified crop</span><strong>{record.crop_name || 'Unknown'}</strong></div>
-            <div className="result-row"><span>Crop confidence</span><strong>{score(record.crop_confidence)}</strong></div>
+            <div className="result-row"><span>Crop confidence</span><strong>{formatCropConfidence(record.crop_confidence)}</strong></div>
             <div className="result-row"><span>Health status</span><strong><span className={`badge ${record.classification === 'diseased' ? 'disease' : 'neutral'}`}>{record.health_status || (record.classification === 'healthy' ? 'Healthy' : record.classification === 'diseased' ? 'Unhealthy' : 'Unknown')}</span></strong></div>
             <div className="result-row"><span>Health confidence</span><strong>{score(record.health_confidence ?? record.prediction_score)}</strong></div>
             {record.message && <p role="status">{record.message}</p>}
@@ -584,10 +588,10 @@ export function AnalysisPage() {
                   <span>Identified crop</span>
                   <strong>{record.crop_name || 'Unknown'}</strong>
                 </div>
-                {Number.isFinite(record.crop_confidence) && <div className="analysis-confidence">
+                <div className="analysis-confidence">
                   <span>Crop confidence</span>
-                  <strong>{score(record.crop_confidence)}</strong>
-                </div>}
+                  <strong>{formatCropConfidence(record.crop_confidence)}</strong>
+                </div>
                 <div className="analysis-prediction">
                   <span>Health status</span>
                   <strong><span className={`badge ${record.classification === 'diseased' ? 'disease' : 'neutral'}`}>{record.health_status || (record.classification === 'healthy' ? 'Healthy' : record.classification === 'diseased' ? 'Unhealthy' : 'Unknown')}</span></strong>
@@ -788,7 +792,7 @@ export function HistoryPage() {
           </div>
         </div>
       </section>
-      {detail && <div className="modal-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) closeDetail() }}><section className="modal" role="dialog" aria-modal="true" aria-label="Detection details"><div className="modal-header"><div><div className="card-title">Detection details</div></div><button className="button" onClick={closeDetail}>Close</button></div>{detail.image_url && <img src={api.imageUrl(detail.image_url)} alt="Detected crop" style={{ maxWidth: '100%', maxHeight: 250, display: 'block', marginBottom: 14, borderRadius: 8 }} />}{[['Crop', detail.crop_name], ['Crop confidence', score(detail.crop_confidence)], ['Health status', detail.health_status || detail.disease_name], ['Health confidence', score(detail.health_confidence ?? detail.prediction_score)], ['Date', formatDate(detail.created_at)], ['Model name', displayModelName(detail.model_name)]].map(([label, value]) => <div className="result-row" key={label}><span>{label}</span><strong>{value || '—'}</strong></div>)}</section></div>}
+      {detail && <div className="modal-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) closeDetail() }}><section className="modal" role="dialog" aria-modal="true" aria-label="Detection details"><div className="modal-header"><div><div className="card-title">Detection details</div></div><button className="button" onClick={closeDetail}>Close</button></div>{detail.image_url && <img src={api.imageUrl(detail.image_url)} alt="Detected crop" style={{ maxWidth: '100%', maxHeight: 250, display: 'block', marginBottom: 14, borderRadius: 8 }} />}{[['Crop', detail.crop_name], ['Crop confidence', formatCropConfidence(detail.crop_confidence)], ['Health status', detail.health_status || detail.disease_name], ['Health confidence', score(detail.health_confidence ?? detail.prediction_score)], ['Date', formatDate(detail.created_at)], ['Model name', displayModelName(detail.model_name)]].map(([label, value]) => <div className="result-row" key={label}><span>{label}</span><strong>{value || '—'}</strong></div>)}</section></div>}
     </div>
   </>
 }
@@ -897,7 +901,7 @@ export function RecommendationsPage() {
                   <div className="recommendation-card-title"><h2>{record.crop_name}</h2></div>
                   <div className="recommendation-confidence-row">
                     <span>Health confidence <strong>{score(record.health_confidence ?? record.prediction_score)}</strong></span>
-                    {Number.isFinite(record.crop_confidence) && <span>Crop confidence <strong>{score(record.crop_confidence)}</strong></span>}
+                    <span>Crop confidence <strong>{formatCropConfidence(record.crop_confidence)}</strong></span>
                   </div>
                   <div className="recommendation-card-date">{formatDate(record.created_at)}</div>
                   <div className="recommendation-card-source">Source: {record.source === 'live_monitoring' ? 'Live Monitoring' : 'AI Analysis'}</div>
@@ -930,7 +934,7 @@ export function RecommendationsPage() {
       {selected && <div className="modal-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) closeSolution() }}>
         <section className="modal recommendation-solution-modal" role="dialog" aria-modal="true" aria-labelledby="recommendation-solution-title">
           <div className="modal-header">
-            <div><h2 className="card-title" id="recommendation-solution-title">{selected.crop_name} · Unhealthy</h2><div className="recommendations-context">Source: {selected.source === 'live_monitoring' ? 'Live Monitoring' : 'AI Analysis'} · {formatDate(selected.created_at)} · Health confidence {score(selected.health_confidence ?? selected.prediction_score)}{Number.isFinite(selected.crop_confidence) ? ` · Crop confidence ${score(selected.crop_confidence)}` : ''}</div></div>
+            <div><h2 className="card-title" id="recommendation-solution-title">{selected.crop_name} · Unhealthy</h2><div className="recommendations-context">Source: {selected.source === 'live_monitoring' ? 'Live Monitoring' : 'AI Analysis'} · {formatDate(selected.created_at)} · Health confidence {score(selected.health_confidence ?? selected.prediction_score)} · Crop confidence {formatCropConfidence(selected.crop_confidence)}</div></div>
             <button className="button" onClick={closeSolution}>Close</button>
           </div>
           {selected.image_url && <img className="recommendation-solution-image" src={api.imageUrl(selected.image_url)} alt={`${selected.crop_name} leaf from detection`} />}
